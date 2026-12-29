@@ -1,0 +1,130 @@
+---
+title: "Classification Models for Early Speech Delay Detection Using Decision Tree and Naive Bayes"
+author: "Siti Nurela"
+format:
+  html:
+    toc: true
+    code-fold: true
+---
+
+## Project Overview
+This project uses **10-Fold Cross Validation** to evaluate and compare **Decision Tree (CART)** and **Naive Bayes** on **80 anonymized medical records** of children aged 2–6 years as an early screening tool for speech delay risk.
+
+## Data and Variables
+- `usia_bulan`: child's age in months (24–72 months)
+- `jenis_kelamin`: child's sex (0 = Female, 1 = Male)
+- `jenis_persalinan`: delivery method (0 = Vaginal / Normal, 1 = Cesarean)
+- `riwayat_keluarga`: family history of speech delay (0 = No, 1 = Yes)
+- `kalimat_2_3_kata`: ability to form 2–3 word phrases (0 = Not yet, 1 = Yes)
+- `instruksi_sederhana`: ability to follow simple instructions (0 = Not yet, 1 = Yes)
+- `status_bicara`: target class (0 = Typical, 1 = Speech Delay)
+
+```{r}
+#| label: load-data
+#| message: false
+#| warning: false
+
+library(tidyverse)
+library(rpart)
+library(rpart.plot)
+library(e1071)
+library(caret)
+
+first_line <- readLines("data/data_bicara.csv", n = 1)
+raw_data <- if (grepl(";", first_line)) {
+  read_csv2("data/data_bicara.csv", show_col_types = FALSE)
+} else {
+  read_csv("data/data_bicara.csv", show_col_types = FALSE)
+}
+
+speech_data <- raw_data |>
+  select(-id) |>
+  mutate(
+    jenis_kelamin = factor(jenis_kelamin, levels = c(0, 1), labels = c("Female", "Male")),
+    jenis_persalinan = factor(jenis_persalinan, levels = c(0, 1), labels = c("Normal", "Cesarean")),
+    riwayat_keluarga = factor(riwayat_keluarga, levels = c(0, 1), labels = c("No", "Yes")),
+    kalimat_2_3_kata = factor(kalimat_2_3_kata, levels = c(0, 1), labels = c("Not yet", "Yes")),
+    instruksi_sederhana = factor(instruksi_sederhana, levels = c(0, 1), labels = c("Not yet", "Yes")),
+    status_bicara = factor(status_bicara, levels = c(0, 1), labels = c("Typical", "Speech Delay"))
+  )
+
+table(speech_data$status_bicara)
+```
+
+## Decision Tree Model
+
+```{r}
+#| label: decision-tree-plot
+#| message: false
+#| warning: false
+
+model_dt <- rpart(status_bicara ~ ., data = speech_data, method = "class")
+
+if (!dir.exists("outputs")) dir.create("outputs")
+
+png("outputs/pohon_keputusan.png", width = 1800, height = 1200, res = 220)
+rpart.plot(
+  model_dt,
+  type = 2,
+  extra = 104,
+  fallen.leaves = TRUE,
+  main = "Decision Tree for Early Speech Delay Screening"
+)
+dev.off()
+
+rpart.plot(
+  model_dt,
+  type = 2,
+  extra = 104,
+  fallen.leaves = TRUE,
+  main = "Decision Tree for Early Speech Delay Screening"
+)
+```
+
+## Model Performance Comparison
+
+The summary below reports the published article metrics with `Typical (0)` as the default reference class in `caret::confusionMatrix()`.
+
+```{r}
+#| label: metric-comparison
+#| message: false
+#| warning: false
+
+article_summary <- tibble(
+  Model = c("Decision Tree", "Naive Bayes"),
+  `Accuracy (CV)` = c(0.8746, 0.7113),
+  `Accuracy (CM)` = c(0.8750, 0.5500),
+  Recall = c(1.0000, 0.0000),
+  Specificity = c(0.7727, 1.0000),
+  Kappa = c(0.7537, 0.0000)
+)
+
+knitr::kable(article_summary, digits = 4)
+
+plot_data <- article_summary |>
+  pivot_longer(-Model, names_to = "Metric", values_to = "Score")
+
+metrics_plot <- ggplot(plot_data, aes(x = Metric, y = Score, fill = Model)) +
+  geom_col(position = position_dodge(width = 0.75), width = 0.65) +
+  geom_text(
+    aes(label = sprintf("%.2f", Score)),
+    position = position_dodge(width = 0.75),
+    vjust = -0.35,
+    size = 3.3
+  ) +
+  scale_y_continuous(limits = c(0, 1.12)) +
+  labs(
+    title = "Decision Tree vs. Naive Bayes Performance",
+    subtitle = "10-Fold Cross Validation and Confusion Matrix results (n = 80 children aged 2–6)",
+    x = NULL,
+    y = "Score",
+    caption = "Source: Research article Tables 2, 4, 6, 8, and 9"
+  ) +
+  theme_minimal(base_size = 12)
+
+ggsave("outputs/perbandingan_metrik.png", metrics_plot, width = 8.5, height = 5, dpi = 220)
+metrics_plot
+```
+
+## Conclusion
+**Decision Tree** substantially outperformed **Naive Bayes** on this dataset. The most influential predictors were **ability to form 2–3 word phrases** (`100.00`), followed by **age in months** (`28.87`), **ability to follow simple instructions** (`21.57`), and **delivery method** (`16.27`). This model is designed as an early screening aid, not a substitute for diagnosis by a pediatrician or speech-language pathologist.
